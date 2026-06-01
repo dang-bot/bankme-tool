@@ -1,0 +1,60 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.diarizer_tmp/
+
+
+# --- Virtualenv ---
+venv/
+.venv/
+
+# --- Build ---
+dist/
+build/
+
+# --- IDE ---
+.vscode/
+.idea/
+
+# --- Environment ---
+.env
+.env.*
+!.env.example
+
+# --- Secrets ---
+config/cookies/
+config/proxies.txt
+config/keys.json
+
+# --- Runtime data (generated) ---
+data/downloads/
+data/processed/
+data/output/
+data/scratch/
+data/jobs/
+!data/downloads/.gitkeep
+!data/processed/.gitkeep
+!data/output/.gitkeep
+!data/scratch/.gitkeep
+
+
+# --- Logs ---
+logs/
+!logs/.gitkeep
+
+# --- Model weights (tải về local, không commit) ---
+models/**
+!models/.gitkeep
+!models/README.md
+!models/**/.gitkeep
+
+# --- Node.js / Next.js (web folder) ---
+web/node_modules/
+web/.next/
+web/out/
+

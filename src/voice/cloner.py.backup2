@@ -1,0 +1,431 @@
+"""
+Voice Cloner Module
+Generates dubbed voice using Edge-TTS (default), XTTSv2 (local), or ElevenLabs (API).
+Edge-TTS provides high-quality multilingual voices via Microsoft Edge's TTS service.
+"""
+import subprocess
+import shutil
+import asyncio
+import json
+import srt
+from pathlib import Path
+from datetime import timedelta
+from loguru import logger
+from config.settings import settings
+from src.utils.retry import with_retry
+
+
+class VoiceCloner:
+    """Generates dubbed voice using Edge-TTS (default), XTTSv2 (local), or ElevenLabs (API)."""
+
+class VoiceCloner:
+    """Generates dubbed voice using Edge-TTS (default), XTTSv2 (local), or ElevenLabs (API)."""
+    def _find_ffmpeg() -> str:
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg:
+        return ffmpeg
+    fallback = r"C:\Users\huy81\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg.Essentials_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-8.1.1-essentials_build\bin\ffmpeg.exe"
+    if Path(fallback).exists():
+        return fallback
+    raise FileNotFoundError("ffmpeg not found")
+
+
+    def _find_ffprobe() -> str:
+        ffprobe = shutil.which("ffprobe")
+        if ffprobe:
+            return ffprobe
+        fallback = r"C:\Users\huy81\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg.Essentials_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-8.1.1-essentials_build\bin\ffprobe.exe"
+        if Path(fallback).exists():
+            return fallback
+        raise FileNotFoundError("ffprobe not found")
+
+    def detect_gender_from_audio(self, audio_path: str) -> str:
+        """
+        Detect speaker gender from audio using pitch analysis.
+        Male: ~85-180Hz, Female: ~165-255Hz.
+        Returns: 'male', 'female', or 'unknown'.
+        """
+        try:
+            import numpy as np
+            import struct
+            import wave
+            
+            # Read WAV file
+            with wave.open(audio_path, 'rb') as wav:
+                frames = wav.readframes(wav.getnframes())
+                sample_rate = wav.getframerate()
+                n_channels = wav.getnchannels()
+                sample_width = wav.getsampwidth()
+            
+            # Convert to numpy array
+            if sample_width == 2:
+                samples = np.frombuffer(frames, dtype=np.int16)
+            elif sample_width == 4:
+                samples = np.frombuffer(frames, dtype=np.int32)
+            else:
+                return "unknown"
+            
+            if n_channels > 1:
+                samples = samples[::n_channels]
+            
+            # Calculate pitch using zero-crossing rate as simple estimator
+            # For more accurate: use FFT to find dominant frequency
+            # Simple approach: use zero-crossing rate
+            zero_crossings = np.sum(np.diff(np.sign(samples)) != 0)
+            duration = len(samples) / sample_rate
+            zcr = zero_crossings / duration
+            
+            # Rough pitch estimation: ZCR ~ 2*freq for sine waves
+            estimated_freq = zcr / 2
+            
+            # Classify gender based on frequency
+            if estimated_freq < 180:
+                return "male"
+            elif estimated_freq > 165:
+                return "female"
+            else:
+                return "unknown"
+                
+        except Exception as e:
+            logger.warning(f"Gender detection failed: {e}")
+            return "unknown"
+
+    def _extract_segment_audio(self, vocal_path: str, start_time: float, 
+                              end_time: float, output_path: str) -> str:
+        """
+        Extract audio segment from vocal file for gender detection.
+        Uses FFmpeg to cut the segment.
+        """
+        try:
+            cmd = [
+                self.ffmpeg_path, "-y",
+                "-i", vocal_path,
+                "-ss", str(start_time),
+                "-to", str(end_time),
+                "-acodec", "pcm_s16le",
+                "-ar", "22050",
+                "-ac", "1",
+                output_path
+            ]
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            if result.returncode == 0 and Path(output_path).exists():
+                return output_path
+        except Exception as e:
+            logger.warning(f"Segment extraction failed: {e}")
+        return None
+
+    def extract_reference_audio(self, vocal_path: str, video_id: int,
+                                 duration: int = 10) -> str:
+        """Extract reference audio sample for voice cloning."""
+        output_dir = self.processed_dir / str(video_id)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        reference_path = str(output_dir / "reference_voice.wav")
+
+        # Extract first N seconds of vocal as reference
+        cmd = [
+            self.ffmpeg_path, "-y",
+            "-i", vocal_path,
+            "-t", str(duration),
+            "-acodec", "pcm_s16le",
+            "-ar", "22050",
+            "-ac", "1",
+            reference_path,
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise RuntimeError(f"Reference extraction failed: {result.stderr}")
+
+        logger.info(f"Reference audio extracted: {reference_path}")
+        return reference_path
+
+    @with_retry(max_attempts=2)
+    def clone_with_xtts(self, text: str, reference_path: str,
+                        output_path: str, language: str = "vi") -> str:
+        """Generate speech using XTTSv2 local model."""
+        try:
+            from TTS.api import TTS
+
+            tts = TTS("tts_models/multilingual/multi-dataset/xtts_v2")
+            tts.tts_to_file(
+                text=text,
+                file_path=output_path,
+                speaker_wav=reference_path,
+                language=language,
+            )
+            return output_path
+        except Exception as e:
+            logger.error(f"XTTSv2 failed: {e}")
+            raise
+
+    @with_retry(max_attempts=3)
+    def clone_with_elevenlabs(self, text: str, voice_id: str,
+                               output_path: str) -> str:
+        """Generate speech using ElevenLabs API."""
+        import httpx
+
+        url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
+        headers = {
+            "xi-api-key": settings.elevenlabs_api_key,
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "text": text,
+            "model_id": "eleven_multilingual_v2",
+            "voice_settings": {
+                "stability": 0.5,
+                "similarity_boost": 0.8,
+            }
+        }
+
+        with httpx.Client(timeout=60) as client:
+            response = client.post(url, headers=headers, json=payload)
+            response.raise_for_status()
+
+        Path(output_path).write_bytes(response.content)
+        return output_path
+
+    @with_retry(max_attempts=2)
+    def clone_with_gtts(self, text: str, output_path: str,
+                          language: str = "vi") -> str:
+        """Generate speech using Google TTS (no GPU, no API key, supports many languages)."""
+        from gtts import gTTS
+
+        # Map language codes
+        lang_map = {
+            "vi": "vi", "en": "en", "zh": "zh-CN",
+            "ja": "ja", "ko": "ko", "th": "th",
+        }
+        tts_lang = lang_map.get(language, "vi")
+        tts = gTTS(text=text, lang=tts_lang, slow=False)
+        tts.save(output_path)
+        return output_path
+
+    @with_retry(max_attempts=2)
+    def clone_with_edgetts(self, text: str, output_path: str,
+                           language: str = "vi", gender: str = None) -> str:
+        """Generate speech using Edge-TTS (high quality, supports Vietnamese diacritics)."""
+        import asyncio
+        from edge_tts import Communicate
+
+        # Get voice based on language and gender
+        lang_voices = EDGE_TTS_VOICES.get(language, {})
+        voice_list = lang_voices.get(gender or self.voice_gender, ["vi-VN-NamMinhNeural"])
+        voice = voice_list[0] if isinstance(voice_list, list) else voice_list
+        
+        async def _speak():
+            communicate = Communicate(text, voice)
+            await communicate.save(output_path)
+        
+        asyncio.run(_speak())
+        return output_path
+
+    @with_retry(max_attempts=2)
+    def _clone_with_edgetts_voice(self, text: str, output_path: str,
+                                  voice_name: str) -> str:
+        """Generate speech using Edge-TTS with specific voice name."""
+        import asyncio
+        from edge_tts import Communicate
+        
+        async def _speak():
+            communicate = Communicate(text, voice_name)
+            await communicate.save(output_path)
+        
+        asyncio.run(_speak())
+        return output_path
+
+    def generate_dubbed_audio(self, srt_path: str, reference_path: str,
+                               video_id: int, language: str = "vi",
+                               voice_style: str = "auto",
+                               original_vocal_path: str = None) -> dict:
+        """
+        Generate full dubbed audio from translated SRT, matching original timing.
+        
+        Args:
+            srt_path: Path to SRT file
+            reference_path: Path to reference voice (for XTTS)
+            video_id: Video ID
+            language: Target language
+            voice_style: 'auto' (detect gender per segment), 'male', 'female'
+            original_vocal_path: Path to original vocal for gender detection
+            
+        Process:
+        1. Parse translated SRT
+        2. For each segment, detect speaker gender from original audio
+        3. Use appropriate voice (male/female) for each segment
+        4. Place each segment at correct timestamp
+        """
+        srt_path = Path(srt_path)
+        output_dir = self.processed_dir / str(video_id)
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        # Parse SRT
+        srt_content = srt_path.read_text(encoding="utf-8")
+        subtitles = list(srt.parse(srt_content))
+        logger.info(f"Generating dubbed audio for {len(subtitles)} segments (style={voice_style})")
+
+        # Get available voices
+        lang_voices = EDGE_TTS_VOICES.get(language, {})
+        male_voices = lang_voices.get("male", ["vi-VN-NamMinhNeural"])
+        female_voices = lang_voices.get("female", ["vi-VN-HoaiMyNeural"])
+
+        # Generate audio for each segment
+        segment_files = []
+        segments_dir = output_dir / "voice_segments"
+        segments_dir.mkdir(exist_ok=True)
+
+        for i, sub in enumerate(subtitles):
+            segment_path = str(segments_dir / f"seg_{i:04d}.wav")
+            text = sub.content.strip()
+
+            if not text:
+                continue
+
+            # Determine gender for this segment
+            if voice_style == "auto" and original_vocal_path:
+                # Extract this segment's audio and detect gender
+                segment_audio = self._extract_segment_audio(
+                    original_vocal_path, 
+                    sub.start.total_seconds(),
+                    sub.end.total_seconds(),
+                    segments_dir / f"seg_{i:04d}_original.wav"
+                )
+                if segment_audio:
+                    gender = self.detect_gender_from_audio(segment_audio)
+                else:
+                    gender = "male"  # Fallback
+            elif voice_style in ["male", "female"]:
+                gender = voice_style
+            else:
+                gender = "male"  # Default
+
+            # Choose voice based on gender
+            if gender == "female":
+                voice_list = female_voices
+            else:
+                voice_list = male_voices
+            
+            current_voice = voice_list[i % len(voice_list)]
+
+            try:
+                if self.model_type == "xtts_v2":
+                    self.clone_with_xtts(text, reference_path, segment_path, language)
+                elif self.model_type == "edge_tts":
+                    self._clone_with_edgetts_voice(text, segment_path, current_voice)
+                elif self.model_type == "gtts":
+                    self.clone_with_gtts(text, segment_path, language)
+                else:
+                    # Default to Edge-TTS
+                    self._clone_with_edgetts_voice(text, segment_path, current_voice)
+
+                # Adjust speed to fit within subtitle duration
+                target_duration = (sub.end - sub.start).total_seconds()
+                adjusted_path = str(segments_dir / f"seg_{i:04d}_adj.wav")
+                self._adjust_duration(segment_path, adjusted_path, target_duration)
+
+                segment_files.append({
+                    "path": adjusted_path,
+                    "start": sub.start.total_seconds(),
+                    "end": sub.end.total_seconds(),
+                })
+            except Exception as e:
+                logger.warning(f"Segment {i} failed: {e}")
+                continue
+
+        # Combine all segments into one audio file
+        final_audio_path = str(output_dir / "dubbed_voice.wav")
+        self._combine_segments(segment_files, final_audio_path, subtitles)
+
+        logger.info(f"Dubbed audio generated: {final_audio_path}")
+        return {
+            "video_id": video_id,
+            "dubbed_audio_path": final_audio_path,
+            "segments_generated": len(segment_files),
+            "total_segments": len(subtitles),
+        }
+
+    def _adjust_duration(self, input_path: str, output_path: str, target_duration: float):
+        """Adjust audio speed to fit target duration using FFmpeg atempo."""
+        # Get current duration
+        cmd = [
+            self.ffprobe_path, "-v", "quiet", "-show_entries", "format=duration",
+            "-of", "csv=p=0", input_path
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        current_duration = float(result.stdout.strip() or "1")
+
+        if current_duration <= 0:
+            current_duration = 1
+
+        speed_ratio = current_duration / target_duration
+
+        # atempo filter accepts 0.5 to 2.0, chain if needed
+        if speed_ratio < 0.5:
+            speed_ratio = 0.5
+        elif speed_ratio > 2.0:
+            speed_ratio = 2.0
+
+        cmd = [
+            self.ffmpeg_path, "-y", "-i", input_path,
+            "-filter:a", f"atempo={speed_ratio}",
+            "-acodec", "pcm_s16le",
+            output_path,
+        ]
+        subprocess.run(cmd, capture_output=True, text=True)
+
+    def _combine_segments(self, segments: list[dict], output_path: str,
+                          subtitles: list):
+        """Combine voice segments with silence padding at correct timestamps."""
+        if not segments:
+            # Create silent audio
+            cmd = [self.ffmpeg_path, "-y", "-f", "lavfi", "-i",
+                   "anullsrc=r=22050:cl=mono", "-t", "1", output_path]
+            subprocess.run(cmd, capture_output=True, text=True)
+            return
+
+        # Get total duration from last subtitle
+        total_duration = max(s["end"] for s in segments) + 1
+
+        # Create silent base audio
+        silent_path = output_path + ".silent.wav"
+        cmd = [
+            self.ffmpeg_path, "-y", "-f", "lavfi", "-i",
+            f"anullsrc=r=22050:cl=mono", "-t", str(total_duration),
+            "-acodec", "pcm_s16le", silent_path
+        ]
+        subprocess.run(cmd, capture_output=True, text=True)
+
+        # Overlay each segment at correct time using FFmpeg amerge
+        # Build complex filter
+        inputs = ["-i", silent_path]
+        filter_parts = []
+
+        for i, seg in enumerate(segments):
+            inputs.extend(["-i", seg["path"]])
+            delay_ms = int(seg["start"] * 1000)
+            filter_parts.append(f"[{i+1}]adelay={delay_ms}|{delay_ms}[d{i}]")
+
+        # Mix all together
+        mix_inputs = "[0]" + "".join(f"[d{i}]" for i in range(len(segments)))
+        filter_parts.append(f"{mix_inputs}amix=inputs={len(segments)+1}:normalize=0[out]")
+
+        filter_str = ";".join(filter_parts)
+
+        cmd = [self.ffmpeg_path, "-y"] + inputs + [
+            "-filter_complex", filter_str,
+            "-map", "[out]",
+            "-acodec", "pcm_s16le",
+            "-ar", "22050",
+            output_path
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        
+        # Cleanup
+        Path(silent_path).unlink(missing_ok=True)
+
+        if result.returncode != 0:
+            logger.warning(f"Segment combining had issues: {result.stderr[:200]}")
+
+
+
+
+voice_cloner = VoiceCloner()

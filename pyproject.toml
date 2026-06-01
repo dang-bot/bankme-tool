@@ -1,0 +1,71 @@
+[project]
+name = "bankme-tool"
+version = "0.2.0"
+description = "All-in-one video localization pipeline (download → transcribe → translate → dub → render → publish)"
+requires-python = ">=3.10"
+readme = "README.md"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+# Code sống trong src/ nhưng không phải packaging layout chuẩn src-layout,
+# nên để setuptools tự tìm top-level packages.
+packages = ["src", "config"]
+
+# ---------------- Tooling ----------------
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+extend-exclude = [
+    "venv",
+    "data",
+    "models",
+    "logs",
+    "examples",         # scratch code, không lint
+    "tests/legacy",     # manual test scripts, không lint
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+ignore = [
+    "E501",   # line-too-long: để formatter lo
+    "B008",   # FastAPI pattern: Depends() in default args
+]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/*.py" = ["E402"]         # sys.path manipulation trước import
+"tests/integration/*.py" = ["E402"]
+
+[tool.pytest.ini_options]
+minversion = "7.0"
+# Chỉ collect `tests/unit` làm CI-friendly test suite.
+# `tests/integration/*` là scripts tay (`python tests/integration/xxx.py` hoặc
+# qua `./tasks.ps1 test-phase1`, `test-phase2`). Chúng dùng print + exit code,
+# không phải pytest style.
+# `tests/legacy/*` là scratch cũ — KHÔNG chạy.
+testpaths = ["tests/unit"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+markers = [
+    "slow: marks tests as slow (deselect with -m 'not slow')",
+    "integration: marks integration tests (may need network/GPU)",
+    "gpu: tests that require CUDA",
+    "network: tests that hit external services",
+]
+
+[tool.mypy]
+python_version = "3.10"
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+check_untyped_defs = false    # bật dần từng module
+exclude = [
+    "venv",
+    "examples",
+    "tests/legacy",
+    "data",
+    "models",
+]

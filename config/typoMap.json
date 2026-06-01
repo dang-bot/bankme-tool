@@ -1,0 +1,38 @@
+{
+  "l'm": "I'm",
+  "l just": "I just",
+  "Let'sqo": "Let's go",
+  "Iife": "life",
+  "威筋": "威胁",
+  "性感荷官在线发牌": "",
+
+  "patterns": {
+    "\\bWha+t\\b": "What",
+    "\\bHmm+\\b": "Hmm"
+  },
+
+  "phonetic": {
+    "gonna": "going to",
+    "wanna": "want to",
+    "gotta": "got to",
+    "lemme": "let me",
+    "gimme": "give me",
+    "kinda": "kind of",
+    "sorta": "sort of"
+  },
+
+  "fuzzy": {
+    "max_distance": 2,
+    "min_length": 6,
+    "words": [
+      "Vietnam",
+      "Vietnamese",
+      "technology",
+      "subscribe",
+      "YouTube",
+      "Facebook",
+      "TikTok",
+      "Instagram"
+    ]
+  }
+}

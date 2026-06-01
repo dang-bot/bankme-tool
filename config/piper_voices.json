@@ -1,0 +1,38 @@
+{
+  "comment": "Piper celebrity voice map. slug -> gender + display name. Duong dan read from models/piper/vi_VN/index.json.",
+  "voices": {
+    "my_tam": {
+      "display_name": "Mỹ Tâm",
+      "gender": "female",
+      "style": "singer_clear",
+      "celebrity": true,
+      "description": "Ca sĩ Mỹ Tâm - giọng nữ trẻ, trong, phát âm chuẩn"
+    },
+    "ngoc_ngan": {
+      "display_name": "Ngọc Ngạn",
+      "gender": "female",
+      "style": "mc_storytelling",
+      "celebrity": true,
+      "description": "MC Nguyễn Ngọc Ngạn - giọng nữ hải ngoại, kể chuyện"
+    },
+    "tran_thanh": {
+      "display_name": "Trấn Thành",
+      "gender": "male",
+      "style": "mc_southern",
+      "celebrity": true,
+      "description": "MC Trấn Thành - giọng nam Nam Bộ, vui vẻ"
+    },
+    "viet_thao": {
+      "display_name": "Việt Thảo",
+      "gender": "male",
+      "style": "mc_overseas",
+      "celebrity": true,
+      "description": "MC Việt Thảo - giọng nam hải ngoại, truyền cảm"
+    }
+  },
+  "default_by_gender": {
+    "male": ["tran_thanh", "viet_thao"],
+    "female": ["my_tam", "ngoc_ngan"]
+  },
+  "fallback_order": ["my_tam", "tran_thanh", "ngoc_ngan", "viet_thao"]
+}

@@ -1,0 +1,55 @@
+# Core
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+celery[redis]==5.3.6
+redis==5.0.1
+sqlalchemy==2.0.23
+alembic==1.13.0
+psycopg2-binary==2.9.9
+pydantic==2.5.2
+pydantic-settings==2.1.0
+python-dotenv==1.0.0
+
+# Video Download
+yt-dlp>=2024.1.0
+
+# Audio Processing
+faster-whisper==1.0.3
+demucs==4.0.1
+srt==3.5.3
+
+# AI/ML (used by LaMa inpainting, pipeline VIP features)
+torch>=2.0.0
+huggingface_hub>=0.20.0
+
+# Video Processing
+opencv-python==4.9.0.80
+ffmpeg-python==0.2.0
+numpy<2  # Pin for opencv compat
+
+# Voice Cloning
+gtts==2.5.4
+# edge-tts==6.1.13  (hiện bị Microsoft chặn 403)
+# TTS==0.22.0  (cần Microsoft C++ Build Tools để build; bỏ comment nếu dùng XTTSv2)
+coqui-tts>=0.22.0  # Phase 3: XTTS-v2 Vietnamese voice cloning
+piper-tts>=1.4.2  # Phase 2: local Vietnamese TTS (celebrity voices)
+
+# Translation
+httpx==0.26.0
+google-generativeai==0.3.2
+
+# Auto Upload
+playwright==1.40.0
+
+# Database
+aiosqlite==0.20.0
+asyncpg==0.29.0
+
+# Utilities
+loguru==0.7.2
+tenacity==8.2.3
+rapidfuzz==3.10.1   # fast Levenshtein (fuzzy typo matcher + STT dedup)
+python-Levenshtein==0.27.3   # secondary Levenshtein backend + deduplicator
+
+aiofiles==23.2.1
+python-multipart==0.0.6
